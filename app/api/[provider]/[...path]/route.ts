@@ -63,23 +63,8 @@ async function handle(
 export const GET = handle;
 export const POST = handle;
 
-export const runtime = "edge";
-export const preferredRegion = [
-  "arn1",
-  "bom1",
-  "cdg1",
-  "cle1",
-  "cpt1",
-  "dub1",
-  "fra1",
-  "gru1",
-  "hnd1",
-  "iad1",
-  "icn1",
-  "kix1",
-  "lhr1",
-  "pdx1",
-  "sfo1",
-  "sin1",
-  "syd1",
-];
+// Reasoning models can take longer than the Edge first-response limit.
+// Node.js supports the same streaming response without the 25-second cutoff.
+export const runtime = "nodejs";
+export const maxDuration = 300;
+export const preferredRegion = "iad1";
