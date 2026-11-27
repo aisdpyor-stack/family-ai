@@ -97,6 +97,20 @@ async function request(req: NextRequest, apiKey: string) {
   }`;
 
   console.log("[Fetch Url] ", fetchUrl);
+  let requestBody: BodyInit | null = req.body;
+  // Gemini 4 counts thinking tokens toward maxOutputTokens. The legacy
+  // 4,000-token default can exhaust the budget before any answer is emitted.
+  if (req.method === "POST" && /\/models\/gemini-4-/.test(path)) {
+    const payload = await req.json();
+    payload.generationConfig = {
+      ...payload.generationConfig,
+      maxOutputTokens: Math.max(
+        Number(payload.generationConfig?.maxOutputTokens) || 0,
+        32768,
+      ),
+    };
+    requestBody = JSON.stringify(payload);
+  }
   const fetchOptions: RequestInit = {
     headers: {
       "Content-Type": "application/json",
@@ -106,7 +120,7 @@ async function request(req: NextRequest, apiKey: string) {
         (req.headers.get("Authorization") ?? "").replace("Bearer ", ""),
     },
     method: req.method,
-    body: req.body,
+    body: requestBody,
     // to fix #2485: https://stackoverflow.com/questions/55920957/cloudflare-worker-typeerror-one-time-use-body
     redirect: "manual",
     // @ts-ignore
