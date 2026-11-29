@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { json, readSession } from "@/app/family/auth";
-import { PREFIX, listArchive, readTurn } from "@/app/family/archive";
+import { PREFIX, listArchive, readTurn, type Turn } from "@/app/family/archive";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
@@ -12,9 +12,15 @@ export async function GET(req: NextRequest) {
   try {
     const result = await listArchive(key ? PREFIX + key + "/" : PREFIX, cursor);
     if (key) {
-      const turns = await Promise.all(
-        result.blobs.map((blob) => readTurn(blob.pathname)),
-      );
+      const turns: Turn[] = [];
+      for (const blob of result.blobs) {
+        const turn = await readTurn(blob.pathname);
+        turns.push({
+          ...turn,
+          archivePath: blob.pathname,
+          attachments: turn.attachments?.map((a) => ({ ...a, data: "" })),
+        });
+      }
       turns.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       return json({ turns, cursor: result.hasMore ? result.cursor : null });
     }

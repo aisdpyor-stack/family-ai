@@ -7,6 +7,8 @@ import { PREFIX, saveTurn, type Turn } from "@/app/family/archive";
 import { createGeminiParser } from "@/app/family/stream";
 import { changeUsage, networkKey } from "@/app/family/usage";
 import { reserve, settle } from "@/app/family/usage-policy";
+import { geminiContents } from "@/app/family/media";
+import { validateMedia } from "@/app/family/media-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -17,6 +19,18 @@ const schema = z.object({
       z.object({
         role: z.enum(["user", "assistant"]),
         text: z.string().min(1).max(20000),
+        attachments: z
+          .array(
+            z.object({
+              id: z.string().uuid(),
+              name: z.string().min(1).max(100),
+              mimeType: z.string().max(40),
+              data: z.string().min(4).max(2800000),
+              duration: z.number().positive().max(60.5).optional(),
+            }),
+          )
+          .max(3)
+          .optional(),
       }),
     )
     .min(1)
@@ -29,13 +43,37 @@ export async function POST(req: NextRequest) {
   let body: z.infer<typeof schema>;
   try {
     const raw = await req.text();
-    if (Buffer.byteLength(raw) > 150000)
+    if (Buffer.byteLength(raw) > 3 * 1024 * 1024)
       return json({ error: "对话太长，请开启新对话" }, 413);
     body = schema.parse(JSON.parse(raw));
+    if (
+      body.messages.some((m) => m.role === "assistant" && m.attachments?.length)
+    )
+      return json({ error: "只有用户消息可以附带文件" }, 400);
+    const attachments = body.messages.flatMap((m) => m.attachments || []);
+    if (attachments.length > 12)
+      return json({ error: "当前对话附件较多，请开启新对话" }, 413);
+    validateMedia(attachments);
+    if (
+      Buffer.byteLength(
+        JSON.stringify(
+          body.messages.map((m) => ({ role: m.role, text: m.text })),
+        ),
+      ) > 150000
+    )
+      return json({ error: "对话太长，请开启新对话" }, 413);
     if (body.messages.at(-1)?.role !== "user")
       return json({ error: "请先输入问题" }, 400);
-  } catch {
-    return json({ error: "消息格式不正确或内容过长" }, 400);
+  } catch (e) {
+    return json(
+      {
+        error:
+          e instanceof Error && /附件|语音/.test(e.message)
+            ? e.message
+            : "消息格式不正确或内容过长",
+      },
+      400,
+    );
   }
   const config = getServerSideConfig();
   const model = (config.defaultModel || "gemini-4-hydrogen").split("@")[0];
@@ -52,13 +90,44 @@ export async function POST(req: NextRequest) {
     question: body.messages.at(-1)!.text,
     answer: "",
     status: "pending",
+    attachments: body.messages.at(-1)!.attachments,
   };
   const path = `${PREFIX}${session.visitor}/${body.conversation}/${now.replace(
     /:/g,
     "-",
   )}-${turn.id}.json`;
   turn.network = networkKey(req);
-  const inputEstimate = Buffer.byteLength(JSON.stringify(body.messages)) + 1000;
+  const contents = geminiContents(body.messages);
+  const base = (
+    config.googleUrl || "https://generativelanguage.googleapis.com"
+  ).replace(/\/$/, "");
+  let inputEstimate =
+    Buffer.byteLength(
+      JSON.stringify(
+        body.messages.map((m) => ({ role: m.role, text: m.text })),
+      ),
+    ) + 1000;
+  if (body.messages.some((m) => m.attachments?.length)) {
+    try {
+      const count = await fetch(`${base}/v1beta/models/${model}:countTokens`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": config.googleApiKey!,
+        },
+        body: JSON.stringify({ contents }),
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store",
+      });
+      if (!count.ok) throw new Error("count failed");
+      const usage = await count.json();
+      if (!Number.isSafeInteger(usage.totalTokens) || usage.totalTokens < 0)
+        throw new Error("invalid count");
+      inputEstimate = usage.totalTokens + 256;
+    } catch {
+      return json({ error: "暂时无法处理附件，请稍后重试" }, 503);
+    }
+  }
   const reservation = inputEstimate + 32768;
   try {
     await changeUsage((state) =>
@@ -95,9 +164,6 @@ export async function POST(req: NextRequest) {
       };
       let error = "";
       try {
-        const base = (
-          config.googleUrl || "https://generativelanguage.googleapis.com"
-        ).replace(/\/$/, "");
         const response = await fetch(
           `${base}/v1beta/models/${model}:streamGenerateContent?alt=sse`,
           {
@@ -107,10 +173,7 @@ export async function POST(req: NextRequest) {
               "x-goog-api-key": config.googleApiKey!,
             },
             body: JSON.stringify({
-              contents: body.messages.map((m) => ({
-                role: m.role === "assistant" ? "model" : "user",
-                parts: [{ text: m.text }],
-              })),
+              contents,
               generationConfig: { maxOutputTokens: 32768 },
             }),
             signal: abort.signal,

@@ -3,11 +3,15 @@ import { useEffect, useRef, useState, FormEvent } from "react";
 import { get, set } from "idb-keyval";
 import { Login, Text } from "./ui";
 import styles from "./family.module.scss";
+import type { Attachment } from "./media";
+import { mediaBytes, MAX_MEDIA_BYTES } from "./media";
+import { Attachments, MediaControls } from "./attachments";
 type Message = {
   id: string;
   role: "user" | "assistant";
   text: string;
   error?: boolean;
+  attachments?: Attachment[];
 };
 type Conversation = {
   id: string;
@@ -30,6 +34,8 @@ export default function FamilyChat() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState("");
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [mediaBusy, setMediaBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState(false);
   const [error, setError] = useState("");
@@ -113,16 +119,40 @@ export default function FamilyChat() {
   }
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!draft.trim() || sending.current || !current) return;
+    if (
+      (!draft.trim() && !attachments.length) ||
+      sending.current ||
+      mediaBusy ||
+      !current
+    )
+      return;
+    const contextAttachments = [
+      ...current.messages
+        .filter((m) => !m.error)
+        .slice(-38)
+        .flatMap((m) => m.attachments || []),
+      ...attachments,
+    ];
+    if (mediaBytes(contextAttachments) > MAX_MEDIA_BYTES) {
+      setError("当前对话附件较多，请开启新对话后再发送。");
+      return;
+    }
     sending.current = true;
     setBusy(true);
     setError("");
-    const question = draft.trim();
+    const originalDraft = draft;
+    const selectedAttachments = attachments;
+    const question =
+      draft.trim() ||
+      (attachments.some((a) => a.mimeType.startsWith("audio/"))
+        ? "请理解语音里的内容，并用中文回复。"
+        : "请看看这些图片，帮我介绍或解答其中的内容。");
     const conversation = current.id;
     const user: Message = {
       id: crypto.randomUUID(),
       role: "user",
       text: question,
+      attachments: selectedAttachments,
     };
     const assistant: Message = {
       id: crypto.randomUUID(),
@@ -135,6 +165,7 @@ export default function FamilyChat() {
     ].slice(-39);
     while (messages[0]?.role === "assistant") messages.shift();
     setDraft("");
+    setAttachments([]);
     setConversations((all) =>
       all.map((c) =>
         c.id === conversation
@@ -149,13 +180,18 @@ export default function FamilyChat() {
     );
     let answer = "";
     let finished = false;
+    let responseError = "";
     try {
       const res = await fetch("/api/family/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           conversation,
-          messages: messages.map(({ role, text }) => ({ role, text })),
+          messages: messages.map(({ role, text, attachments }) => ({
+            role,
+            text,
+            attachments,
+          })),
         }),
       });
       if (!res.ok) {
@@ -178,6 +214,7 @@ export default function FamilyChat() {
           );
         }
         if (event.type === "error") {
+          responseError = event.error;
           setError(event.error);
           updateMessages(conversation, (all) =>
             all.map((m) => (m.id === assistant.id ? { ...m, error: true } : m)),
@@ -200,6 +237,7 @@ export default function FamilyChat() {
       pending += decoder.decode();
       if (pending) consume(pending);
       if (!finished) throw new Error("连接中断，回答可能不完整，请重试");
+      if (responseError && !answer) throw new Error(responseError);
     } catch (e) {
       setError(e instanceof Error ? e.message : "连接失败，请重试");
       updateMessages(conversation, (all) =>
@@ -207,7 +245,13 @@ export default function FamilyChat() {
           m.id === assistant.id ? { ...m, text: answer, error: true } : m,
         ),
       );
-      if (!answer) setDraft(question);
+      if (!answer) {
+        setDraft(originalDraft);
+        setAttachments(selectedAttachments);
+        updateMessages(conversation, (all) =>
+          all.filter((m) => m.id !== user.id && m.id !== assistant.id),
+        );
+      }
     } finally {
       sending.current = false;
       setBusy(false);
@@ -231,16 +275,20 @@ export default function FamilyChat() {
           <small>随时问，慢慢聊。</small>
         </div>
         <nav aria-label="聊天操作">
-          <button disabled={busy} onClick={() => setHistory((h) => !h)}>
+          <button
+            disabled={busy || mediaBusy}
+            onClick={() => setHistory((h) => !h)}
+          >
             历史聊天
           </button>
           <button
-            disabled={busy}
+            disabled={busy || mediaBusy}
             onClick={() => {
               const c = fresh();
               setConversations((all) => [c, ...all]);
               setSelected(c.id);
               setDraft("");
+              setAttachments([]);
               setError("");
               setHistory(false);
               input.current?.focus();
@@ -255,10 +303,12 @@ export default function FamilyChat() {
           {conversations.map((c) => (
             <button
               key={c.id}
+              disabled={busy || mediaBusy}
               aria-pressed={selected === c.id}
               onClick={() => {
                 setSelected(c.id);
                 setDraft("");
+                setAttachments([]);
                 setError("");
                 setHistory(false);
               }}
@@ -291,6 +341,9 @@ export default function FamilyChat() {
               <span className={styles.speaker}>
                 {m.role === "user" ? "你" : "Family AI"}
               </span>
+              {m.attachments?.length ? (
+                <Attachments items={m.attachments} />
+              ) : null}
               {m.text ? (
                 <Text text={m.text} />
               ) : busy && !m.error ? (
@@ -306,6 +359,24 @@ export default function FamilyChat() {
         </div>
       </section>
       <footer className={styles.composer}>
+        {attachments.length ? (
+          <Attachments
+            items={attachments}
+            remove={
+              busy || mediaBusy
+                ? undefined
+                : (id) =>
+                    setAttachments((all) => all.filter((a) => a.id !== id))
+            }
+          />
+        ) : null}
+        <MediaControls
+          items={attachments}
+          onChange={setAttachments}
+          disabled={busy}
+          onProcessing={setMediaBusy}
+          onError={setError}
+        />
         <form onSubmit={send}>
           <label className={styles.srOnly} htmlFor="message">
             输入消息
@@ -332,7 +403,9 @@ export default function FamilyChat() {
           />
           <button
             className={styles.primary}
-            disabled={busy || !draft.trim()}
+            disabled={
+              busy || mediaBusy || (!draft.trim() && !attachments.length)
+            }
             type="submit"
           >
             {busy ? "回答中…" : "发送 ↑"}
@@ -343,9 +416,7 @@ export default function FamilyChat() {
             {error}
           </p>
         )}
-        <p className={styles.footnote}>
-          Enter 发送 · Shift + Enter 换行
-        </p>
+        <p className={styles.footnote}>Enter 发送 · Shift + Enter 换行</p>
       </footer>
     </main>
   );

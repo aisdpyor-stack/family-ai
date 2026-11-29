@@ -4,6 +4,7 @@ import type { Turn } from "./archive";
 import { Login, Text } from "./ui";
 import styles from "./family.module.scss";
 import UsagePanel from "./usage-panel";
+import { Attachments } from "./attachments";
 type Entry = { key: string; updatedAt: string; turns: number };
 export default function Admin() {
   const [auth, setAuth] = useState<boolean | null>(null);
@@ -182,6 +183,19 @@ export default function Admin() {
                 <article className={styles.user}>
                   <span className={styles.speaker}>提问</span>
                   <Text text={t.question} />
+                  {t.attachments?.length ? (
+                    <Attachments
+                      items={t.attachments}
+                      sources={Object.fromEntries(
+                        t.attachments.map((a) => [
+                          a.id,
+                          `/api/family/attachment?path=${encodeURIComponent(
+                            t.archivePath || "",
+                          )}&id=${encodeURIComponent(a.id)}`,
+                        ]),
+                      )}
+                    />
+                  ) : null}
                 </article>
                 <article className={styles.assistant}>
                   <span className={styles.speaker}>AI 回答</span>

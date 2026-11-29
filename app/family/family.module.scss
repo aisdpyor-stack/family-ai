@@ -488,3 +488,80 @@
   text-align: left;
   border-bottom: 1px solid #d8e2d3;
 }
+
+.mediaControls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 9px;
+  flex-wrap: wrap;
+}
+.mediaControls button {
+  font-size: 13px;
+  min-height: 36px;
+  padding: 5px 12px;
+  background: transparent;
+}
+.mediaControls button[aria-pressed="true"] {
+  background: #f6e1dc;
+  color: #963c2e;
+  border-color: #dba395;
+}
+.mediaControls > span {
+  font-size: 12px;
+  color: #748370;
+}
+.attachments {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 5px 0 12px;
+}
+.attachment {
+  position: relative;
+  max-width: 260px;
+  min-width: 85px;
+  background: #edf1e8;
+  border: 1px solid #d7e0d0;
+  padding: 8px;
+  border-radius: 12px;
+}
+.attachment img {
+  width: 100px;
+  height: 80px;
+  object-fit: cover;
+  border-radius: 7px;
+  display: block;
+}
+.attachment audio {
+  max-width: 230px;
+  height: 40px;
+}
+.attachment > span {
+  display: block;
+  font-size: 11px;
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #67775e;
+}
+.attachment > button {
+  position: absolute;
+  top: -8px;
+  right: -7px;
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 20px;
+  line-height: 1;
+}
+.composer > .attachments {
+  max-height: 145px;
+  overflow-y: auto;
+  padding: 8px 6px 0;
+}
+.user .attachments {
+  margin-top: 6px;
+}

@@ -1,6 +1,8 @@
 import { get, list, put } from "@vercel/blob";
+import type { Attachment } from "./media";
 export const PREFIX = "family-chats/v1/";
 export type Turn = {
+  archivePath?: string;
   id: string;
   conversation: string;
   visitor: string;
@@ -8,6 +10,7 @@ export type Turn = {
   updatedAt: string;
   model: string;
   question: string;
+  attachments?: Attachment[];
   answer: string;
   status: "pending" | "complete" | "error";
   error?: string;
@@ -34,7 +37,7 @@ export async function listArchive(prefix = PREFIX, cursor?: string) {
   return list({
     prefix,
     cursor,
-    limit: 1000,
+    limit: 25,
     token: process.env.BLOB_READ_WRITE_TOKEN,
   });
 }
