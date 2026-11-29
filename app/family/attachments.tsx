@@ -10,6 +10,7 @@ import {
 } from "./media";
 import { prepareAudio, prepareImage } from "./media-client";
 import styles from "./family.module.scss";
+import { attachmentLabel } from "./message-display";
 export function Attachments({
   items,
   remove,
@@ -36,14 +37,14 @@ export function Attachments({
               controls
               preload="none"
               src={sources?.[a.id] || mediaUrl(a)}
-              aria-label={a.name}
+              aria-label={attachmentLabel(a)}
             />
           )}
-          <span>{a.name}</span>
+          <span>{attachmentLabel(a)}</span>
           {remove && (
             <button
               type="button"
-              aria-label={`移除 ${a.name}`}
+              aria-label={`移除 ${attachmentLabel(a)}`}
               onClick={() => remove(a.id)}
             >
               ×

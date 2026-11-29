@@ -6,12 +6,19 @@ import styles from "./family.module.scss";
 import type { Attachment } from "./media";
 import { mediaBytes, MAX_MEDIA_BYTES } from "./media";
 import { Attachments, MediaControls } from "./attachments";
+import {
+  AUDIO_PROMPT,
+  IMAGE_PROMPT,
+  visibleMessageText,
+  attachmentTitle,
+} from "./message-display";
 type Message = {
   id: string;
   role: "user" | "assistant";
   text: string;
   error?: boolean;
   attachments?: Attachment[];
+  autoPrompt?: boolean;
 };
 type Conversation = {
   id: string;
@@ -145,14 +152,15 @@ export default function FamilyChat() {
     const question =
       draft.trim() ||
       (attachments.some((a) => a.mimeType.startsWith("audio/"))
-        ? "请理解语音里的内容，并用中文回复。"
-        : "请看看这些图片，帮我介绍或解答其中的内容。");
+        ? AUDIO_PROMPT
+        : IMAGE_PROMPT);
     const conversation = current.id;
     const user: Message = {
       id: crypto.randomUUID(),
       role: "user",
       text: question,
       attachments: selectedAttachments,
+      autoPrompt: !originalDraft.trim(),
     };
     const assistant: Message = {
       id: crypto.randomUUID(),
@@ -171,7 +179,11 @@ export default function FamilyChat() {
         c.id === conversation
           ? {
               ...c,
-              title: c.messages.length ? c.title : question.slice(0, 24),
+              title: c.messages.length
+                ? c.title
+                : originalDraft.trim()
+                ? question.slice(0, 24)
+                : attachmentTitle(selectedAttachments),
               messages: [...c.messages, user, assistant],
               updatedAt: Date.now(),
             }
@@ -313,7 +325,10 @@ export default function FamilyChat() {
                 setHistory(false);
               }}
             >
-              {c.title}
+              {c.messages[0]?.attachments?.length &&
+              !visibleMessageText(c.messages[0])
+                ? attachmentTitle(c.messages[0].attachments)
+                : c.title}
               <small>{new Date(c.updatedAt).toLocaleDateString()}</small>
             </button>
           ))}
@@ -344,9 +359,10 @@ export default function FamilyChat() {
               {m.attachments?.length ? (
                 <Attachments items={m.attachments} />
               ) : null}
-              {m.text ? (
-                <Text text={m.text} />
-              ) : busy && !m.error ? (
+              {visibleMessageText(m) ? (
+                <Text text={visibleMessageText(m)} />
+              ) : m.role === "user" && m.attachments?.length ? null : busy &&
+                !m.error ? (
                 <p className={styles.thinking} role="status">
                   正在想一想<span>…</span>
                 </p>
