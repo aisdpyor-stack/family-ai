@@ -65,6 +65,7 @@ export async function POST(req: NextRequest) {
     if (body.messages.at(-1)?.role !== "user")
       return json({ error: "请先输入问题" }, 400);
   } catch (e) {
+    console.error("[Family quota]", e instanceof Error ? { name: e.name, message: e.message } : "Unknown failure");
     return json(
       {
         error:
