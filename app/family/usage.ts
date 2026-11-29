@@ -1,4 +1,10 @@
-import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
+import {
+  get,
+  head,
+  put,
+  BlobNotFoundError,
+  BlobPreconditionFailedError,
+} from "@vercel/blob";
 import { createHmac } from "crypto";
 import { NextRequest } from "next/server";
 import { emptyUsage, type UsageState } from "./usage-policy";
@@ -15,6 +21,17 @@ export function networkKey(req: NextRequest) {
     .slice(0, 24);
 }
 export async function readUsage() {
+  // HEAD supplies the storage version's strong ETag. A compressed GET may
+  // carry an HTTP representation ETag that is unsuitable for conditional PUT.
+  let etag: string;
+  try {
+    etag = (await head(PATH, { token: process.env.BLOB_READ_WRITE_TOKEN }))
+      .etag;
+  } catch (e) {
+    if (e instanceof BlobNotFoundError)
+      return { state: emptyUsage(), etag: undefined };
+    throw e;
+  }
   const file = await get(PATH, {
     access: "private",
     useCache: false,
@@ -23,7 +40,7 @@ export async function readUsage() {
   return file?.statusCode === 200
     ? {
         state: JSON.parse(await new Response(file.stream).text()) as UsageState,
-        etag: file.blob.etag,
+        etag,
       }
     : { state: emptyUsage(), etag: undefined };
 }
