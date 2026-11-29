@@ -99,13 +99,6 @@ export function Login({
             </p>
           )}
         </form>
-        {!admin && (
-          <p className={styles.notice}>
-            发送的问题和 AI 回答会保存，供站长在后台查看。
-            <br />
-            继续进入即表示你知悉这一点。
-          </p>
-        )}
       </div>
     </main>
   );

@@ -344,7 +344,7 @@ export default function FamilyChat() {
           </p>
         )}
         <p className={styles.footnote}>
-          Enter 发送 · Shift + Enter 换行<span>聊天会保存，供站长查看。</span>
+          Enter 发送 · Shift + Enter 换行
         </p>
       </footer>
     </main>
